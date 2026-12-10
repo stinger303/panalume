@@ -46,7 +46,9 @@ const SESSION = LOGIN ? (() => {
 const same = (a, b) => { const x = crypto.createHash('sha256').update(String(a)).digest(), y = crypto.createHash('sha256').update(String(b)).digest(); return crypto.timingSafeEqual(x, y); };
 const signedIn = (req) => !LOGIN || (req.headers.cookie || '').split(/;\s*/).some((c) => c.startsWith('panalume=') && same(c.slice(9), SESSION));
 // Wrong passwords: a second's wait each; after 10 in a row a minute's lock-out for that
-// address, and at most 30 wrong ones a minute in all (so changing address doesn't help).
+// address. After 30 wrong ones in a minute in all, only addresses that haven't got one wrong
+// this minute may try (once each), so changing address doesn't help, but one device guessing
+// can't stop the owner signing in a new tablet.
 const tries = new Map();
 let failsAll = { n: 0, since: Date.now() };
 const LOGIN_PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Panalume — sign in</title>
@@ -66,7 +68,7 @@ async function gate(req, res, p) {
     const now = Date.now();
     if (now - failsAll.since > 60e3) { failsAll = { n: 0, since: now }; for (const [k, v] of tries) if (v.until < now) tries.delete(k); }
     const t = tries.get(ip) || { n: 0, until: 0 };
-    if (now < t.until || failsAll.n >= 30) { send(res, 429, '{"error":"Too many tries"}'); return false; }
+    if (now < t.until || (failsAll.n >= 30 && t.n > 0)) { send(res, 429, '{"error":"Too many tries"}'); return false; }
     // Count the try before reading the password, so a burst of them at once can't slip past.
     t.n++; failsAll.n++; tries.set(ip, t);
     let body = '';
