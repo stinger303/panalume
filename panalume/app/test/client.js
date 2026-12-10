@@ -47,6 +47,6 @@ export async function loadApp(...files) {
   browserish();
   fakeFetch({});
   server ??= await createServer({ root: APP, configFile: false, logLevel: 'error', plugins: [svelte()], server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' });
-  return Promise.all(files.map((f) => server.ssrLoadModule('/' + f)));
+  return Promise.all(files.map((f) => server.ssrLoadModule(f.startsWith('src/') ? '/' + f : f)));
 }
 export const closeApp = () => server?.close();
