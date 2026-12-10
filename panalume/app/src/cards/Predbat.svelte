@@ -42,6 +42,7 @@
   import { fmtMoney, fmtRate } from '../lib/money.svelte.js';
   import { clock } from '../lib/clock.svelte.js';
   import { callService } from '../lib/ha.svelte.js';
+  import { htmlText } from '../lib/sanitize.js';
   import { hm, day, until } from '../lib/octopus.js';
   let { props } = $props();
   const show = (k) => !props.hide?.[k];
@@ -93,8 +94,8 @@
   const saved = $derived(ent(props.savings)?.state);
   const summary = $derived.by(() => {
     const h = ent(props.plan)?.attributes.text || '';
-    const d = document.createElement('div');
-    return [...h.matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => { d.innerHTML = m[1]; return d.textContent.trim(); }).filter(Boolean);
+    const doc = document.implementation.createHTMLDocument('');
+    return [...h.matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => htmlText(m[1], doc).trim()).filter(Boolean);
   });
 
   // Chart geometry (viewBox units; the SVG stretches to the card width).

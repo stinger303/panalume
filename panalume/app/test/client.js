@@ -10,6 +10,11 @@ import { svelte } from '@sveltejs/vite-plugin-svelte';
 
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
+// The app's own timers (the shared clock, connection retries) mustn't keep a test file running.
+const realSetInterval = globalThis.setInterval, realSetTimeout = globalThis.setTimeout;
+globalThis.setInterval = (...a) => { const t = realSetInterval(...a); t?.unref?.(); return t; };
+globalThis.setTimeout = (...a) => { const t = realSetTimeout(...a); t?.unref?.(); return t; };
+
 function browserish() {
   const store = new Map();
   const noop = () => {};

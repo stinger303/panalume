@@ -14,6 +14,14 @@ const okUrl = (tag, name, v) => (name === 'href' ? tag === 'A' && /^https?:\/\//
 // No url(), expression(), imports or escapes that could spell them.
 const okStyle = (v) => !/url\s*\(|expression|javascript:|@import|behavior|\\|&#/i.test(v);
 
+/** The text of some HTML, read in a document of its own with nothing live in it (an element
+ *  of the page's own document would fetch its images and run their onerror on innerHTML). */
+export function htmlText(html, doc = document.implementation.createHTMLDocument('')) {
+  const d = doc.createElement('div');
+  d.innerHTML = html;
+  return d.textContent;
+}
+
 /** `parse` turns a string into a document without running or loading anything (DOMParser does). */
 export function safeHtml(html, parse = (s) => new DOMParser().parseFromString(s, 'text/html')) {
   const body = parse(`<!doctype html><html><head></head><body>${html}</body></html>`).body;
