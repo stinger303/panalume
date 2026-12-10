@@ -9,6 +9,7 @@ import crypto from 'node:crypto';
 import { WebSocketServer, WebSocket } from 'ws';
 import * as mdi from '@mdi/js';
 import { fusionDashboard } from './fusion.js';
+import { fromIngress, originOk } from './guard.js';
 
 const PORT = Number(process.env.PORT || 8099);
 const SUP = process.env.SUPERVISOR_TOKEN;
@@ -316,12 +317,13 @@ async function camStream(ws, entity) {
 
 server.on('upgrade', (req, socket, head) => {
   if (!signedIn(req)) { socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n'); return socket.destroy(); }
-  // Standalone: only pages served from this address may open a connection, not another
-  // site or app on the same machine (which the sign-in cookie would otherwise reach).
-  if (!SUP && req.headers.origin) {
-    let from = '';
-    try { from = new URL(req.headers.origin).host; } catch {}
-    if (from !== req.headers.host) { socket.write('HTTP/1.1 403 Forbidden\r\n\r\n'); return socket.destroy(); }
+  // Only pages served from this address may open a connection, not another site open in
+  // some browser on the network (standalone: the sign-in cookie would reach it; the add-on's
+  // direct port has no sign-in at all). Home Assistant's ingress is trusted as it is: it has
+  // already checked the HA login, and its page is served from Home Assistant's address.
+  if (!fromIngress(SUP, req.socket.remoteAddress) && !originOk(req.headers.origin, req.headers.host)) {
+    socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+    return socket.destroy();
   }
   if (req.url.split('?')[0].endsWith('/api/camera')) {
     const entity = new URL(req.url, 'http://x').searchParams.get('entity') || '';
