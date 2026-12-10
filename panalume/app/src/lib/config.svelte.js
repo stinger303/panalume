@@ -8,6 +8,7 @@ import { toast, validEntityId } from './ha.svelte.js';
 import { reflow } from './reflow.js';
 import { t, truthy, isTpl, rendered } from './tpl.js';
 import { clientId } from './live.js';
+import { dashboardProblem } from '../../server/shape.js';
 
 export const DEVICES = {
   tablet: { label: 'Tablet', width: 1280, sidebar: 300, display: 'width' },
@@ -194,7 +195,10 @@ function takeServers(cfg, r) {
   init(cfg);
 }
 
+/** Replace the dashboard with an imported one. Throws, changing nothing, if it isn't one. */
 export function importConfig(cfg) {
+  const problem = dashboardProblem(cfg);
+  if (problem) throw new Error(`That isn't a Panalume dashboard: ${problem}.`);
   init(cfg);
   changed();
 }
