@@ -140,10 +140,15 @@ let slugP;
 const appSlug = () => (SUP ? (slugP ??= fetch('http://supervisor/addons/self/info', { headers: { Authorization: `Bearer ${SUP}` } })
   .then((r) => r.json()).then((j) => j?.data?.slug || null).catch(() => (slugP = null))) : null);
 
+// true or false; null when Home Assistant can't be asked right now (restarting, busy) and
+// we've never known its admins. If we have known them, the last list we had answers.
 async function isAdmin(req) {
   const id = req.headers['x-remote-user-id'];
   if (!id) return true;
-  try { return (await haUsers()).has(id); } catch (e) { console.error('user check:', e.message); return true; }
+  try { return (await haUsers()).has(id); } catch (e) {
+    console.error('user check:', e.message);
+    return users.admins ? users.admins.has(id) : null;
+  }
 }
 
 const server = http.createServer(async (req, res) => {
@@ -158,7 +163,9 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/config') {
       if (req.method === 'GET') return send(res, 200, fs.existsSync(CONFIG) ? fs.readFileSync(CONFIG) : 'null');
       if (req.method === 'PUT') {
-        if (!(await isAdmin(req))) return send(res, 403, '{"error":"Only Home Assistant admins can change the dashboard"}');
+        const admin = await isAdmin(req);
+        if (admin === null) return send(res, 503, '{"error":"Couldn\'t check who you are with Home Assistant. Try again in a moment."}');
+        if (!admin) return send(res, 403, '{"error":"Only Home Assistant admins can change the dashboard"}');
         let body = '';
         for await (const c of req) body += c;
         JSON.parse(body);
@@ -168,7 +175,7 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, '{"ok":true}');
       }
     }
-    if (p === '/api/me') return send(res, 200, JSON.stringify({ admin: await isAdmin(req), id: req.headers['x-remote-user-id'] || null, name: req.headers['x-remote-user-display-name'] || null, slug: await appSlug() }));
+    if (p === '/api/me') return send(res, 200, JSON.stringify({ admin: (await isAdmin(req)) === true, id: req.headers['x-remote-user-id'] || null, name: req.headers['x-remote-user-display-name'] || null, slug: await appSlug() }));
     if (p === '/api/icons') {
       const out = {};
       for (const n of (url.searchParams.get('n') || '').split(',').slice(0, 200)) if (n) out[n] = iconPath(n);
@@ -337,7 +344,7 @@ server.on('upgrade', (req, socket, head) => {
   if (!req.url.split('?')[0].endsWith('/api/websocket')) return socket.destroy();
   // Home Assistant users who aren't admins only get the commands Panalume's cards use
   // (see guard.js): the connection to Home Assistant is the Supervisor's, an admin's.
-  const adminP = isAdmin(req).catch(() => false);
+  const adminP = isAdmin(req).then((a) => a === true, () => false);
   wss.handleUpgrade(req, socket, head, (client) => {
     // Running on its own without a token: nothing to connect with, so say so.
     if (!SUP && !TOKEN) {
