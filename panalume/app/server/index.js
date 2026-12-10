@@ -10,6 +10,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import * as mdi from '@mdi/js';
 import { fusionDashboard } from './fusion.js';
 import { fromIngress, originOk, userFrameRefused, userPathOk } from './guard.js';
+import { dashboardProblem } from './shape.js';
 
 const PORT = Number(process.env.PORT || 8099);
 const SUP = process.env.SUPERVISOR_TOKEN;
@@ -134,6 +135,8 @@ async function haUsers() {
   users = { at: Date.now(), admins: new Set(list.filter((u) => u.is_owner || u.group_ids?.includes('system-admin')).map((u) => u.id)) };
   return users.admins;
 }
+// The biggest dashboard a save may send.
+const MAX_BODY = 10 * 1024 * 1024;
 // Which version of the dashboard a screen has (sent as its ETag), so a save from an
 // out-of-date copy can be caught. "none" before there's one saved.
 const revision = (saved) => (saved == null ? '"none"' : `"${crypto.createHash('sha1').update(saved).digest('hex').slice(0, 16)}"`);
@@ -187,9 +190,20 @@ const server = http.createServer(async (req, res) => {
         const admin = await isAdmin(req);
         if (admin === null) return send(res, 503, '{"error":"Couldn\'t check who you are with Home Assistant. Try again in a moment."}');
         if (!admin) return send(res, 403, '{"error":"Only Home Assistant admins can change the dashboard"}');
-        let body = '';
-        for await (const c of req) body += c;
-        JSON.parse(body);
+        // At most MAX_BODY (a Raspberry Pi's memory is small), read as bytes so a character
+        // split between chunks isn't garbled, and only something the app can open is kept.
+        const tooBig = () => { res.on('finish', () => req.destroy()); send(res, 413, '{"error":"That dashboard is too big to save"}', 'application/json', { Connection: 'close' }); };
+        if (Number(req.headers['content-length']) > MAX_BODY) return tooBig();
+        const chunks = [];
+        let size = 0;
+        for await (const c of req) {
+          if ((size += c.length) > MAX_BODY) return tooBig();
+          chunks.push(c);
+        }
+        const body = Buffer.concat(chunks).toString('utf8');
+        let problem;
+        try { problem = dashboardProblem(JSON.parse(body)); } catch { problem = 'it isn\'t JSON'; }
+        if (problem) return send(res, 400, JSON.stringify({ error: `Not saved: ${problem}` }));
         // Saved from a copy that's out of date (another screen saved since): say so rather
         // than replace the other screen's changes. (Nothing waits between this check and the write.)
         const now = revision(fs.existsSync(CONFIG) ? fs.readFileSync(CONFIG) : null);
