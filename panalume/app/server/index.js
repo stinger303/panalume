@@ -54,8 +54,8 @@ const LOGIN_PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><
 form{width:min(320px,calc(100% - 32px));padding:28px;border-radius:22px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.08);display:flex;flex-direction:column;gap:14px}
 h1{margin:0;font-size:22px;font-weight:600}p{margin:0;color:rgba(238,242,248,.6);font-size:14px}input,button{font:inherit;padding:12px 14px;border-radius:12px;border:1px solid rgba(255,255,255,.12)}
 input{background:rgba(0,0,0,.25);color:inherit}button{background:#7aa2ff;color:#0b0f17;font-weight:600;border:0}#e{color:#ff8a8a;min-height:1.2em}</style></head>
-<body><form id="f"><h1>Panalume</h1><p>Sign in to open the dashboard.</p><input id="pw" type="password" autocomplete="current-password" placeholder="Password" autofocus required><button>Sign in</button><p id="e"></p></form>
-<script>f.onsubmit=async(ev)=>{ev.preventDefault();e.textContent='';const r=await fetch('api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:pw.value})}).catch(()=>null);if(r&&r.ok)return location.reload();e.textContent=r&&r.status===429?'Too many tries. Wait a minute and try again.':'That password isn\\'t right.';pw.select();};</script></body></html>`;
+<body><form id="f"><h1>Panalume</h1><p>Sign in to open the dashboard.</p><input id="pw" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password" autofocus required><button>Sign in</button><p id="e" role="alert"></p></form>
+<script>f.onsubmit=async(ev)=>{ev.preventDefault();e.textContent='';const r=await fetch('api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:pw.value})}).catch(()=>null);if(r&&r.ok)return location.reload();e.textContent=!r?'Can\\'t reach Panalume. Check the connection and try again.':r.status===429?'Too many tries. Wait a minute and try again.':r.status===401?'That password isn\\'t right.':'Panalume had a problem. Try again in a moment.';pw.select();};</script></body></html>`;
 
 // Requests before signing in: the sign-in page, and the sign-in itself. Returns true when
 // the request can go on.
