@@ -92,8 +92,8 @@ async function gate(req, res, p) {
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.woff2': 'font/woff2', '.ico': 'image/x-icon' };
 
-function send(res, code, body, type = 'application/json') {
-  res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store' });
+function send(res, code, body, type = 'application/json', headers = {}) {
+  res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store', ...headers });
   res.end(body);
 }
 
@@ -134,6 +134,10 @@ async function haUsers() {
   users = { at: Date.now(), admins: new Set(list.filter((u) => u.is_owner || u.group_ids?.includes('system-admin')).map((u) => u.id)) };
   return users.admins;
 }
+// Which version of the dashboard a screen has (sent as its ETag), so a save from an
+// out-of-date copy can be caught. "none" before there's one saved.
+const revision = (saved) => (saved == null ? '"none"' : `"${crypto.createHash('sha1').update(saved).digest('hex').slice(0, 16)}"`);
+
 // Earlier versions of the dashboard, so a bad save can be put right by hand: before the
 // saved one is replaced it's copied to backups/ (at most one copy every 10 minutes, so a
 // burst of edits doesn't push the older copies out); the newest 20 are kept.
@@ -175,7 +179,10 @@ const server = http.createServer(async (req, res) => {
       return res.end('{"ok":true}');
     }
     if (p === '/api/config') {
-      if (req.method === 'GET') return send(res, 200, fs.existsSync(CONFIG) ? fs.readFileSync(CONFIG) : 'null');
+      if (req.method === 'GET') {
+        const saved = fs.existsSync(CONFIG) ? fs.readFileSync(CONFIG) : null;
+        return send(res, 200, saved ?? 'null', 'application/json', { ETag: revision(saved) });
+      }
       if (req.method === 'PUT') {
         const admin = await isAdmin(req);
         if (admin === null) return send(res, 503, '{"error":"Couldn\'t check who you are with Home Assistant. Try again in a moment."}');
@@ -183,11 +190,16 @@ const server = http.createServer(async (req, res) => {
         let body = '';
         for await (const c of req) body += c;
         JSON.parse(body);
+        // Saved from a copy that's out of date (another screen saved since): say so rather
+        // than replace the other screen's changes. (Nothing waits between this check and the write.)
+        const now = revision(fs.existsSync(CONFIG) ? fs.readFileSync(CONFIG) : null);
+        const want = req.headers['if-match'];
+        if (want && want.replace(/^W\//, '') !== now) return send(res, 409, JSON.stringify({ error: 'The dashboard was changed on another screen', revision: now }), 'application/json', { ETag: now });
         backup();
         fs.writeFileSync(CONFIG + '.tmp', body);
         fs.renameSync(CONFIG + '.tmp', CONFIG);
         broadcast({ type: 'config', from: req.headers['x-client'] || '' });
-        return send(res, 200, '{"ok":true}');
+        return send(res, 200, '{"ok":true}', 'application/json', { ETag: revision(body) });
       }
     }
     if (p === '/api/me') return send(res, 200, JSON.stringify({ admin: (await isAdmin(req)) === true, id: req.headers['x-remote-user-id'] || null, name: req.headers['x-remote-user-display-name'] || null, slug: await appSlug() }));

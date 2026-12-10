@@ -164,6 +164,7 @@ export async function load() {
     if (!r.ok) throw new Error(`the server answered ${r.status}`);
     cfg = await r.json();
     if (typeof cfg !== 'object') throw new Error('the server sent something else');
+    revision = r.headers.get('ETag') || '';
   } catch (e) {
     if (!app.config) app.loadError = `Couldn't load your dashboard (${e?.message || 'no connection'}).`;
     return;
@@ -176,9 +177,21 @@ export async function load() {
 export async function reloadFromServer() {
   if (app.editing || app.dirty) return;
   try {
-    const cfg = await fetch('api/config', { cache: 'no-store' }).then((r) => r.json());
-    if (cfg && !app.editing && !app.dirty) { app.loadError = ''; init(cfg); }
+    const r = await fetch('api/config', { cache: 'no-store' });
+    const cfg = await r.json();
+    if (cfg && !app.editing && !app.dirty) { app.loadError = ''; takeServers(cfg, r); }
   } catch {}
+}
+
+// The server's version replaces ours. What could be undone here was before it, and undoing it
+// would wind back the other screen's changes, so the undo list starts again.
+function takeServers(cfg, r) {
+  revision = r.headers.get('ETag') || '';
+  undoStack.length = 0;
+  undo.count = 0;
+  app.selected = null;
+  app.dirty = false;
+  init(cfg);
 }
 
 export function importConfig(cfg) {
@@ -280,19 +293,37 @@ export function changed() {
 // Why a save didn't work, in words: the server's own message if it sent one.
 const whyNot = async (r) => (r ? (await r.json().catch(() => null))?.error || `the server answered ${r.status}` : 'no connection');
 let retryIn = 0;
+// The version of the dashboard on the server this screen last loaded or saved (its ETag).
+// Saves send it, so the server refuses one made from an out-of-date copy.
+let revision = '';
+const put = (body) => fetch('api/config', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Client': clientId, ...(revision ? { 'If-Match': revision } : {}) }, body }).catch(() => null);
+const CONFLICT = 'The dashboard was changed on another screen since this one loaded it.\n\nOK: keep this screen\'s version (the other screen\'s changes are replaced).\nCancel: load the other screen\'s version (the changes made here since are dropped).';
+// One save at a time, so each one goes from the version the one before left.
+let saving = Promise.resolve(true);
 /** Save now. True when it's saved; if not, says why (once per reason), keeps the changes
  *  marked unsaved and tries again, waiting longer each time (not when the server refused). */
-export async function save() {
+export function save() {
+  saving = saving.then(saveNow, saveNow);
+  return saving;
+}
+async function saveNow() {
   clearTimeout(saveTimer);
   if (!app.canEdit || !app.config || app.loadError) return false;
   app.saving = true;
   const body = JSON.stringify($state.snapshot(app.config));
   let r = null;
   try {
-    r = await fetch('api/config', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Client': clientId }, body }).catch(() => null);
+    r = await put(body);
+    if (r?.status === 409) {
+      // Another screen saved since this one loaded: whose version stays is the owner's call.
+      const now = (await r.clone().json().catch(() => null))?.revision;
+      if (!confirm(CONFLICT)) return await loadTheirs();
+      revision = now || r.headers.get('ETag') || '';
+      r = await put(body);
+    }
     if (!r?.ok) {
       const why = await whyNot(r);
-      const refused = r?.status === 403;
+      const refused = r?.status === 403 || r?.status === 409;
       if (why !== app.saveError) toast(refused ? `Couldn't save: ${why}` : `Couldn't save (${why}) — trying again`);
       app.saveError = why;
       if (!refused) {
@@ -301,6 +332,7 @@ export async function save() {
       }
       return false;
     }
+    revision = r.headers.get('ETag') || '';
     if (lastSaved && lastSaved !== body) undoStack.push(lastSaved);
     if (undoStack.length > 50) undoStack.shift();
     undo.count = undoStack.length;
@@ -314,15 +346,31 @@ export async function save() {
   }
 }
 
+/** After a conflict, the owner chose the other screen's version. */
+async function loadTheirs() {
+  const r = await fetch('api/config', { cache: 'no-store' }).catch(() => null);
+  const cfg = r?.ok ? await r.json().catch(() => null) : null;
+  if (!cfg) {
+    toast('Couldn\'t load the other screen\'s version. Try again.');
+    return false;
+  }
+  app.saveError = '';
+  takeServers(cfg, r);
+  return true;
+}
+
 export async function undoLast() {
   if (app.dirty && !(await save())) return;
+  await saving;
   const prev = undoStack.pop();
   undo.count = undoStack.length;
   if (!prev) return;
   const cur = app.config;
   app.selected = null;
   app.config = JSON.parse(prev);
-  const r = await fetch('api/config', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Client': clientId }, body: prev }).catch(() => null);
+  // Sent with this screen's version, so an undo can't wind back another screen's later changes.
+  const r = await put(prev);
+  if (r?.ok) revision = r.headers.get('ETag') || '';
   if (!r?.ok) {
     // Not undone on the server, so not here either: put things back as they were.
     undoStack.push(prev);
