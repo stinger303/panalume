@@ -113,12 +113,21 @@
     if (!held && !editing) run('tap');
   }
   const tappable = $derived(!editing && ((card.tap?.action && card.tap.action !== 'none') || (!card.tap?.action && def?.meta.tap !== 'none')));
+  // Keyboards and screen readers: a card with a tap action is a button named after the
+  // card (or its entity), and Enter / Space taps it.
+  const label = $derived(tappable ? String(t(card.props?.name, vars) || ent(card.props?.entity)?.attributes?.friendly_name || def?.meta.name || card.type) : undefined);
+  function key(e) {
+    if (!tappable || e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+    e.preventDefault();
+    run('tap');
+  }
 </script>
 
 {#if visible || editing}
   {#if cssParts.rules}{@html `<style>${cssParts.rules}</style>`}{/if}
-  <div role="presentation" data-card={card.id} class="card {card.type}" class:tappable class:hidden={!visible} class:popup={inPopup} {style}
-    onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={() => clearTimeout(holdTimer)}>
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex (the tabindex is only there when the role is button) -->
+  <div role={tappable ? 'button' : 'presentation'} tabindex={tappable ? 0 : undefined} aria-label={label} data-card={card.id} class="card {card.type}" class:tappable class:hidden={!visible} class:popup={inPopup} {style}
+    onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={() => clearTimeout(holdTimer)} onkeydown={key}>
     <div class="content" style="zoom:{z};{inPopup ? 'width:100%;height:100%' : `width:${w / z}px;height:${h / z}px`}">
       {#if def}
         <def.component props={card.props || {}} {card} w={w / z} h={h / z} {editing} />
@@ -144,6 +153,7 @@
   .card.popup { position: relative; inset: auto; height: 100%; }
   .tappable { cursor: pointer; }
   .tappable:active { transform: scale(.97); }
+  .tappable:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .hidden { opacity: .35; outline: 1px dashed rgba(255,255,255,.4); }
   .missing { color: var(--muted); font-size: .85em; }
 </style>

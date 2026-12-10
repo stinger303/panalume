@@ -16,6 +16,24 @@
   const ghost = (e) => {
     if (app.popup && performance.now() - openedAt < 400) { e.stopPropagation(); e.preventDefault(); }
   };
+  // Keyboards and screen readers: the pop-up takes focus (its close button) when it opens,
+  // keeps Tab inside it, and gives focus back to whatever opened it when it closes.
+  let dialog = $state();
+  $effect(() => {
+    if (!app.popup || !dialog) return;
+    const opener = document.activeElement;
+    dialog.querySelector('.x')?.focus();
+    return () => { if (opener?.isConnected) opener.focus?.(); };
+  });
+  function trap(e) {
+    if (e.key !== 'Tab') return;
+    const f = [...e.currentTarget.querySelectorAll('button,[href],input,select,textarea,[tabindex]:not([tabindex="-1"])')].filter((el) => !el.disabled && el.getClientRects().length);
+    if (!f.length) return;
+    const first = f[0], last = f.at(-1);
+    if (e.shiftKey && (document.activeElement === first || document.activeElement === e.currentTarget)) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  }
+  const label = $derived(app.popup?.title || app.popup?.name || 'Details');
   // Close by itself after this device's "Close pop-ups after" seconds without a touch.
   $effect(() => {
     const secs = Math.max(0, Number(app.config?.layouts[app.device]?.popup_secs) || 0);
@@ -32,13 +50,13 @@
 <svelte:window onkeydown={(e) => e.key === 'Escape' && close()} onclickcapture={ghost} />
 
 {#if app.popup?.camera}
-  <div class="full" role="dialog" aria-modal="true" bind:clientWidth={vw} bind:clientHeight={vh}>
+  <div class="full" role="dialog" aria-modal="true" aria-label={label} tabindex="-1" bind:this={dialog} onkeydown={trap} bind:clientWidth={vw} bind:clientHeight={vh}>
     <Camera props={{ entity: app.popup.camera, name: app.popup.name, mode: 'live', fit: 'contain', show_name: true, sound: true, zoom: true, full: true }} w={vw} h={vh} />
     <button class="x" onclick={close} aria-label="Close"><Icon icon="mdi:close" size="1.5em" /></button>
   </div>
 {:else if app.popup}
   <div class="back" role="presentation" onclick={(e) => e.target === e.currentTarget && close()}>
-    <div class="pop" role="dialog" aria-modal="true">
+    <div class="pop" role="dialog" aria-modal="true" aria-label={label} tabindex="-1" bind:this={dialog} onkeydown={trap}>
       <button class="x" onclick={close} aria-label="Close"><Icon icon="mdi:close" size="1.3em" /></button>
       {#if app.popup.entity}
         <MoreInfo entity={app.popup.entity} />
