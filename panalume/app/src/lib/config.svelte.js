@@ -89,6 +89,7 @@ export const app = $state({
   // False for Home Assistant users who aren't admins: they can use the dashboard but not edit it.
   canEdit: true,
   config: null,
+  loadError: '', // why the dashboard couldn't be loaded (nothing is shown, or saved, until it is)
   device: detectDevice(),
   view: (location.hash.slice(1) || 'home'),
   editing: false,
@@ -152,11 +153,21 @@ export function setMode(dev, mode) {
   changed();
 }
 
+// The starter dashboard is only for when there's no dashboard saved yet (the server says
+// null). If loading fails (no connection, an expired session, a server error), nothing is
+// shown but the error and a Retry, so a first edit can't save the starter over the real one.
 export async function load() {
-  let cfg = null;
+  let cfg;
   try {
-    cfg = await fetch('api/config', { cache: 'no-store' }).then((r) => r.json());
-  } catch {}
+    const r = await fetch('api/config', { cache: 'no-store' });
+    if (!r.ok) throw new Error(`the server answered ${r.status}`);
+    cfg = await r.json();
+    if (typeof cfg !== 'object') throw new Error('the server sent something else');
+  } catch (e) {
+    if (!app.config) app.loadError = `Couldn't load your dashboard (${e?.message || 'no connection'}).`;
+    return;
+  }
+  app.loadError = '';
   init(cfg ?? starter());
 }
 
@@ -165,7 +176,7 @@ export async function reloadFromServer() {
   if (app.editing || app.dirty) return;
   try {
     const cfg = await fetch('api/config', { cache: 'no-store' }).then((r) => r.json());
-    if (cfg && !app.editing && !app.dirty) init(cfg);
+    if (cfg && !app.editing && !app.dirty) { app.loadError = ''; init(cfg); }
   } catch {}
 }
 
@@ -267,7 +278,7 @@ export function changed() {
 
 export async function save() {
   clearTimeout(saveTimer);
-  if (!app.canEdit) return;
+  if (!app.canEdit || !app.config || app.loadError) return;
   app.saving = true;
   const body = JSON.stringify($state.snapshot(app.config));
   try {

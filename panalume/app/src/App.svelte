@@ -208,6 +208,9 @@
 <div class="toasts">{#each toasts as t (t.id)}<div class="toast">{t.text}</div>{/each}</div>
 <Popup />
 {#if app.config}<Screensaver />{/if}
+{#if !app.config && app.loadError}
+  <div class="loadfail" role="alert"><p>{app.loadError}</p><button onclick={load}>Retry</button></div>
+{/if}
 
 <style>
   .app { min-height: 100dvh; padding: var(--sa-top) var(--sa-right) var(--sa-pad-bottom) var(--sa-left); }
@@ -239,6 +242,9 @@
   .vmark { flex: none; display: inline-grid; place-items: center; width: 1.9em; }
   .offline { position: fixed; top: calc(12px + var(--sa-top)); left: 50%; transform: translateX(-50%); z-index: 950; background: rgba(255,120,80,.9); color: #000; padding: 6px 14px; border-radius: 20px; font-size: 13px; font-weight: 600; display: flex; gap: 6px; align-items: center; }
   .toasts { position: fixed; bottom: calc(80px + var(--sa-bottom)); left: 50%; transform: translateX(-50%); z-index: 960; display: flex; flex-direction: column; gap: 6px; }
+  .loadfail { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; text-align: center; color: var(--text, #eef2f8); }
+  .loadfail p { margin: 0; max-width: 28em; }
+  .loadfail button { font: inherit; padding: 10px 20px; border: 0; border-radius: 12px; background: var(--accent, #7aa2ff); color: #000; font-weight: 600; }
   .toast { background: #2a2f40; padding: 10px 16px; border-radius: 12px; box-shadow: 0 6px 20px rgba(0,0,0,.4); font-size: 14px; }
   @media (max-width: 480px) {
     .bar { gap: 4px; padding: 0 6px; }

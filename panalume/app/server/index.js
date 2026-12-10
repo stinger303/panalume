@@ -134,6 +134,20 @@ async function haUsers() {
   users = { at: Date.now(), admins: new Set(list.filter((u) => u.is_owner || u.group_ids?.includes('system-admin')).map((u) => u.id)) };
   return users.admins;
 }
+// Earlier versions of the dashboard, so a bad save can be put right by hand: before the
+// saved one is replaced it's copied to backups/ (at most one copy every 10 minutes, so a
+// burst of edits doesn't push the older copies out); the newest 20 are kept.
+const BACKUPS = path.join(DATA, 'backups');
+function backup() {
+  if (!fs.existsSync(CONFIG)) return;
+  fs.mkdirSync(BACKUPS, { recursive: true });
+  const old = fs.readdirSync(BACKUPS).filter((f) => /^dashboard-.+\.json$/.test(f)).sort();
+  const last = old.at(-1);
+  if (last && Date.now() - fs.statSync(path.join(BACKUPS, last)).mtimeMs < 10 * 60e3) return;
+  fs.copyFileSync(CONFIG, path.join(BACKUPS, `dashboard-${new Date().toISOString().replace(/[:.]/g, '-')}.json`));
+  for (const f of old.slice(0, Math.max(0, old.length + 1 - 20))) fs.rmSync(path.join(BACKUPS, f), { force: true });
+}
+
 // The app's slug in Home Assistant, so the page can ask Home Assistant for a fresh
 // ingress session when its old one has run out (see ha.svelte.js).
 let slugP;
@@ -169,6 +183,7 @@ const server = http.createServer(async (req, res) => {
         let body = '';
         for await (const c of req) body += c;
         JSON.parse(body);
+        backup();
         fs.writeFileSync(CONFIG + '.tmp', body);
         fs.renameSync(CONFIG + '.tmp', CONFIG);
         broadcast({ type: 'config', from: req.headers['x-client'] || '' });
