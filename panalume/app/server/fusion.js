@@ -24,9 +24,13 @@ async function viaSupervisor(sup) {
   return fetch(`http://${info.ip_address}:${info.ingress_port}/__data.json`).then((r) => r.json());
 }
 
-function viaIngress(haUrl, token) {
+// Gives up (and closes the connection) after `timeout` ms, or if Home Assistant refuses
+// the token, instead of leaving the import spinning and the socket open.
+export function viaIngress(haUrl, token, timeout = 15000) {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(haUrl.replace(/^http/, 'ws') + '/api/websocket');
+    const fail = (e) => { clearTimeout(timer); ws.terminate(); reject(e); };
+    const timer = setTimeout(() => fail(new Error('Home Assistant didn\'t answer in time')), timeout);
     let id = 1;
     const pending = {};
     const call = (m) => new Promise((ok) => { const i = id++; pending[i] = ok; ws.send(JSON.stringify({ ...m, id: i })); });
@@ -35,10 +39,11 @@ function viaIngress(haUrl, token) {
       if (!r.success) throw new Error(r.error?.message || 'supervisor api failed');
       return r.result;
     };
-    ws.on('error', reject);
+    ws.on('error', fail);
     ws.on('message', async (d) => {
       const m = JSON.parse(d);
       if (m.type === 'auth_required') return ws.send(JSON.stringify({ type: 'auth', access_token: token }));
+      if (m.type === 'auth_invalid') return fail(new Error('Home Assistant refused the token'));
       if (m.id && pending[m.id]) return pending[m.id](m);
       if (m.type !== 'auth_ok') return;
       try {
@@ -51,6 +56,7 @@ function viaIngress(haUrl, token) {
       } catch (e) {
         reject(e);
       } finally {
+        clearTimeout(timer);
         ws.close();
       }
     });

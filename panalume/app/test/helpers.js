@@ -16,7 +16,7 @@ export const freePort = () => new Promise((ok) => {
 });
 
 /** A fake Home Assistant. `users` answers config/auth/list; every client frame is kept in `got`. */
-export async function fakeHA({ users = [], token = 'tok', usersFail = false } = {}) {
+export async function fakeHA({ users = [], token = 'tok', usersFail = false, ignore = [] } = {}) {
   const got = [];
   const httpGot = [];
   const server = http.createServer((req, res) => { httpGot.push(req.url); res.writeHead(200, { 'Content-Type': 'image/png' }); res.end('img'); });
@@ -27,6 +27,7 @@ export async function fakeHA({ users = [], token = 'tok', usersFail = false } = 
       const m = JSON.parse(d);
       if (m.type === 'auth') return ws.send(JSON.stringify(m.access_token === token ? { type: 'auth_ok', ha_version: 'test' } : { type: 'auth_invalid', message: 'bad' }));
       got.push(m);
+      if (ignore.includes(m.type)) return; // never answered
       if (m.type === 'config/auth/list') {
         if (usersFail) return ws.send(JSON.stringify({ id: m.id, type: 'result', success: false, error: { message: 'boom' } }));
         return ws.send(JSON.stringify({ id: m.id, type: 'result', success: true, result: users }));

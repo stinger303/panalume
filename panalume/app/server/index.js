@@ -228,6 +228,8 @@ const server = http.createServer(async (req, res) => {
       return res.end(JSON.stringify(Object.keys(mdi).map((k) => 'mdi:' + k.slice(3).replace(/([a-z0-9])([A-Z0-9])/g, '$1-$2').toLowerCase())));
     }
     if (p === '/api/fusion') {
+      // It asks the Supervisor about the add-ons, so it's for admins only (it's an editor action anyway).
+      if ((await isAdmin(req)) !== true) return send(res, 403, '{"error":"Only Home Assistant admins can import from ha-fusion"}');
       return send(res, 200, JSON.stringify(await fusionDashboard({ sup: SUP, haUrl: HA_URL, token: TOKEN })));
     }
     if (p.startsWith('/ha/')) {
