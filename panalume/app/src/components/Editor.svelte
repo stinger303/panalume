@@ -18,6 +18,22 @@
   import { devices, switchDevice } from '../lib/device.js';
   let { side = 'right', width = 360 } = $props(); // which edge it's docked to (App.svelte decides)
   let importing = $state(false);
+  // Import a saved dashboard file. A file that isn't one says so and changes nothing; the
+  // picker is cleared so the same file can be picked again.
+  async function importFile(e) {
+    const input = e.currentTarget, f = input.files[0];
+    input.value = '';
+    if (!f || !confirm('Replace the whole dashboard?')) return;
+    try {
+      let cfg;
+      try { cfg = JSON.parse(await f.text()); } catch { throw new Error('That file isn\'t a Panalume dashboard (it isn\'t JSON).'); }
+      importConfig(cfg);
+      toast('Dashboard imported');
+    } catch (err) {
+      toast(err.message);
+    }
+  }
+
   async function importFusion() {
     if (!confirm('Replace this dashboard with one built from ha-fusion?')) return;
     importing = true;
@@ -481,7 +497,7 @@
       <h4>Backup</h4>
       <div class="row">
         <button class="sm" onclick={() => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify($state.snapshot(app.config), null, 2)])); a.download = 'dashboard.json'; a.click(); }}>Export</button>
-        <label class="sm file">Import<input type="file" accept=".json" onchange={async (e) => { const f = e.currentTarget.files[0]; if (f && confirm('Replace the whole dashboard?')) { importConfig(JSON.parse(await f.text())); } }} /></label>
+        <label class="sm file">Import<input type="file" accept=".json" onchange={importFile} /></label>
       </div>
     {:else if app.panel === 'views'}
       {#each app.config.views as v, i (v.id)}
