@@ -9,7 +9,7 @@ import crypto from 'node:crypto';
 import { WebSocketServer, WebSocket } from 'ws';
 import * as mdi from '@mdi/js';
 import { fusionDashboard } from './fusion.js';
-import { fromIngress, originOk } from './guard.js';
+import { fromIngress, originOk, userFrameRefused, userPathOk } from './guard.js';
 
 const PORT = Number(process.env.PORT || 8099);
 const SUP = process.env.SUPERVISOR_TOKEN;
@@ -188,6 +188,7 @@ const server = http.createServer(async (req, res) => {
       // their own permission and aren't under /api, which the Supervisor's proxy
       // only passes on, so in the app they go straight to Home Assistant.
       const signed = !p.startsWith('/ha/api/') && url.searchParams.has('authSig');
+      if (!userPathOk(p.slice(3), signed) && !(await isAdmin(req))) return send(res, 403, '{"error":"Only Home Assistant admins can open that"}');
       const direct = signed && SUP ? await coreDirect() : null;
       const target = (direct || HA_URL) + p.slice(3) + url.search;
       const r = await fetch(target, { headers: direct ? {} : { Authorization: `Bearer ${TOKEN}` } });
@@ -334,6 +335,9 @@ server.on('upgrade', (req, socket, head) => {
     return live.handleUpgrade(req, socket, head, (ws) => ws.send(JSON.stringify({ type: 'hello', build: BUILD })));
   }
   if (!req.url.split('?')[0].endsWith('/api/websocket')) return socket.destroy();
+  // Home Assistant users who aren't admins only get the commands Panalume's cards use
+  // (see guard.js): the connection to Home Assistant is the Supervisor's, an admin's.
+  const adminP = isAdmin(req).catch(() => false);
   wss.handleUpgrade(req, socket, head, (client) => {
     // Running on its own without a token: nothing to connect with, so say so.
     if (!SUP && !TOKEN) {
@@ -344,6 +348,18 @@ server.on('upgrade', (req, socket, head) => {
     const ha = new WebSocket(HA_URL.replace(/^http/, 'ws') + '/api/websocket', { perMessageDeflate: true, handshakeTimeout: 10000 });
     const queue = [];
     let ready = false;
+    // Until we know whether this is an admin, frames wait in the queue.
+    let admin = null;
+    const forward = (text) => {
+      const why = admin ? '' : userFrameRefused(text);
+      if (!why) return ha.send(text);
+      once('refused:' + why, `Refused "${why}" from a Home Assistant user who isn't an admin.`);
+      let id;
+      try { id = JSON.parse(text).id; } catch {}
+      if (id != null && client.readyState === WebSocket.OPEN) client.send(JSON.stringify({ id, type: 'result', success: false, error: { code: 'unauthorized', message: 'Only Home Assistant admins can do that' } }));
+    };
+    const go = () => ready && admin !== null;
+    adminP.then((a) => { admin = a; if (go()) queue.splice(0).forEach(forward); });
     ha.on('message', (data, isBinary) => {
       if (!ready) {
         const msg = JSON.parse(data.toString());
@@ -351,7 +367,7 @@ server.on('upgrade', (req, socket, head) => {
         if (msg.type === 'auth_ok') {
           ready = true;
           client.send(JSON.stringify(msg));
-          queue.splice(0).forEach((m) => ha.send(m));
+          if (go()) queue.splice(0).forEach(forward);
           return;
         }
         if (msg.type === 'auth_invalid') {
@@ -368,7 +384,7 @@ server.on('upgrade', (req, socket, head) => {
       once('reach', `Can't reach Home Assistant at ${HA_URL}: ${e.message || e.code || 'connection refused'}`);
       if (client.readyState === WebSocket.OPEN) client.send(JSON.stringify({ type: 'unreachable', message: `Can't reach Home Assistant at ${HA_URL}` }));
     });
-    client.on('message', (data) => (ready ? ha.send(data.toString()) : queue.push(data.toString())));
+    client.on('message', (data) => (go() ? forward(data.toString()) : queue.push(data.toString())));
     const close = () => { client.close(); ha.close(); };
     ha.on('close', close); ha.on('error', close);
     client.on('close', close); client.on('error', close);
