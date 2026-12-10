@@ -1,6 +1,8 @@
 // Load the app's own modules (Svelte runes and all) in Node for tests, through Vite's
 // SSR loader, with just enough of a browser around them: a fake fetch, a WebSocket that
 // never connects, localStorage and friends.
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
@@ -23,7 +25,8 @@ function browserish() {
     removeEventListener: noop,
     history: { replaceState: noop },
     document: { addEventListener: noop, visibilityState: 'visible', cookie: '' },
-    WebSocket: class { static CONNECTING = 0; static OPEN = 1; readyState = 0; send() {} close() {} },
+    // Never connects by itself; tests can find it in `sockets`, open it and read what was sent.
+    WebSocket: class { static CONNECTING = 0; static OPEN = 1; readyState = 0; sent = []; constructor(url) { this.url = url; (globalThis.sockets ??= []).push(this); } send(d) { this.sent.push(JSON.parse(d)); } close() {} },
   });
   globalThis.window = globalThis;
 }
@@ -41,12 +44,30 @@ export function fakeFetch(routes) {
   return calls;
 }
 
+// Test files run side by side; each Vite server gets its own pre-bundle cache so they don't trip over each other.
+const cacheDir = (kind) => path.join(os.tmpdir(), `panalume-vite-${kind}-${process.pid}`);
 let server;
 /** Import app modules (paths from the app folder, e.g. 'src/lib/config.svelte.js'). */
 export async function loadApp(...files) {
   browserish();
   fakeFetch({});
-  server ??= await createServer({ root: APP, configFile: false, logLevel: 'error', plugins: [svelte()], server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' });
+  server ??= await createServer({ root: APP, cacheDir: cacheDir('ssr'), configFile: false, logLevel: 'error', plugins: [svelte()], server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' });
   return Promise.all(files.map((f) => server.ssrLoadModule(f.startsWith('src/') ? '/' + f : f)));
 }
-export const closeApp = () => server?.close();
+let clientServer;
+/** Like loadApp, but compiled as for the browser, so $effect / createSubscriber really run. */
+export async function loadClient(...files) {
+  browserish();
+  fakeFetch({});
+  clientServer ??= await createServer({
+    root: APP, cacheDir: cacheDir('client'), configFile: false, logLevel: 'error', appType: 'custom',
+    plugins: [svelte({ dynamicCompileOptions: () => ({ generate: 'client' }) })],
+    ssr: { noExternal: true, resolve: { conditions: ['browser'], externalConditions: ['browser'] } },
+    server: { middlewareMode: true, hmr: false, ws: false },
+  });
+  return Promise.all(files.map((f) => clientServer.ssrLoadModule(f.startsWith('src/') || f.startsWith('test/') ? '/' + f : f)));
+}
+export async function closeApp() {
+  await Promise.all([server?.close(), clientServer?.close()]);
+  for (const k of ['ssr', 'client']) fs.rmSync(cacheDir(k), { recursive: true, force: true });
+}

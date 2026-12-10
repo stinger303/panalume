@@ -1,7 +1,7 @@
 // Home Assistant websocket client. Talks to our own server's /api/websocket,
 // which authenticates on our behalf. Entity state lives in a SvelteMap so each
 // card only re-renders when the entities it reads change.
-import { SvelteMap } from 'svelte/reactivity';
+import { SvelteMap, createSubscriber } from 'svelte/reactivity';
 
 export const states = new SvelteMap();
 export const templates = new SvelteMap();
@@ -194,19 +194,50 @@ export function watchEntities(ids) {
 }
 
 // ---- templates ----
-const tplSubs = new Set();
+// One live subscription per template (and variables), shared by everything showing it.
+// A minute after nothing on screen reads it any more (a card that's gone, or what an editor
+// field showed half-typed), it's dropped, so Home Assistant isn't left rendering it for as
+// long as the tab stays open. Read from outside the page's reactive code (an action, a
+// timer), a template is kept, as it always was.
+const TPL_IDLE = 60e3;
+const tplSubs = new Map(); // key -> { start, track, stop, idle, keep }
+function tplSub(key, msg) {
+  const s = { stop: null, idle: 0, keep: false };
+  s.start = () => {
+    clearTimeout(s.idle);
+    s.stop ??= subscribe(msg, (ev) => {
+      templates.set(key, ev.error ? `⚠ ${ev.error}` : ev.result);
+    });
+  };
+  const release = () => {
+    clearTimeout(s.idle);
+    s.idle = setTimeout(() => {
+      if (s.keep || tplSubs.get(key) !== s) return;
+      s.stop?.();
+      tplSubs.delete(key);
+      templates.delete(key);
+    }, TPL_IDLE);
+  };
+  s.track = createSubscriber(() => {
+    clearTimeout(s.idle);
+    queueMicrotask(s.start);
+    return release;
+  });
+  return s;
+}
 /** Live-rendered HA template result (reactive). Subscribes on first use. */
 export function renderTemplate(tpl, variables) {
   const key = variables ? tpl + '\u0000' + JSON.stringify(variables) : tpl;
-  if (!tplSubs.has(key)) {
-    tplSubs.add(key);
+  let s = tplSubs.get(key);
+  if (!s) {
     const msg = { type: 'render_template', template: tpl, report_errors: true };
     if (variables) msg.variables = variables;
-    queueMicrotask(() =>
-      subscribe(msg, (ev) => {
-        templates.set(key, ev.error ? `⚠ ${ev.error}` : ev.result);
-      }),
-    );
+    tplSubs.set(key, (s = tplSub(key, msg)));
+  }
+  if ($effect.tracking()) s.track();
+  else if (!s.keep) {
+    s.keep = true;
+    queueMicrotask(s.start);
   }
   return templates.get(key);
 }
