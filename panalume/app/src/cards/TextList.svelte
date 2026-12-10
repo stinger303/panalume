@@ -5,7 +5,7 @@
     defaults: { items: "🌅 {{ as_timestamp(state_attr('sun.sun','next_rising')) | timestamp_custom('%H:%M') }}\n---\n☀️ {{ states('sun.sun') }}", dividers: false },
     fields: [
       { key: 'title', label: 'Title', type: 'text' },
-      { key: 'items', label: 'Lines (templates; separate items with a line containing ---; HTML allowed)', type: 'textarea' },
+      { key: 'items', label: 'Lines (templates; separate items with a line containing ---; basic HTML allowed)', type: 'textarea' },
       { key: 'dividers', label: 'Divider between items', type: 'bool' },
     ],
   };
@@ -13,13 +13,15 @@
 
 <script>
   import { t } from '../lib/tpl.js';
+  import { safeHtml } from '../lib/sanitize.js';
   let { props } = $props();
   const items = $derived(String(props.items || '').split(/^\s*---\s*$/m).map((s) => s.trim()).filter(Boolean));
-  // Template output with HTML is used as-is (it's your own template); plain text keeps its line breaks.
+  // Template output with HTML keeps its basic formatting, made safe: the template is your
+  // own, but the states and names it prints may come from anywhere. Plain text keeps its line breaks.
   const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
   const render = (out) => {
     const s = String(out ?? '').trim();
-    if (/<[a-z][\s\S]*>/i.test(s)) return s;
+    if (/<[a-z][\s\S]*>/i.test(s)) return safeHtml(s);
     return s.split('\n').map((l) => l.trim()).filter(Boolean).map(esc).join('<br>');
   };
 </script>
