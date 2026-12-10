@@ -99,6 +99,7 @@ export const app = $state({
   popup: null, // { cardId } | { entity }
   dirty: false,
   saving: false,
+  saveError: '', // why the last save didn't work ('' once one does)
   panel: null, // 'card' | 'theme' | 'views' | 'add'
   // Which edge the editor panel docks to: 'left' | 'right' | 'bottom', or '' for automatic (right, or bottom on narrow screens).
   panelSide: (() => { try { const s = localStorage.getItem('hd-panel-side'); return ['left', 'right', 'bottom'].includes(s) ? s : ''; } catch { return ''; } })(),
@@ -277,33 +278,61 @@ export function changed() {
   saveTimer = setTimeout(save, 800);
 }
 
+// Why a save didn't work, in words: the server's own message if it sent one.
+const whyNot = async (r) => (r ? (await r.json().catch(() => null))?.error || `the server answered ${r.status}` : 'no connection');
+let retryIn = 0;
+/** Save now. True when it's saved; if not, says why (once per reason), keeps the changes
+ *  marked unsaved and tries again, waiting longer each time (not when the server refused). */
 export async function save() {
   clearTimeout(saveTimer);
-  if (!app.canEdit || !app.config || app.loadError) return;
+  if (!app.canEdit || !app.config || app.loadError) return false;
   app.saving = true;
   const body = JSON.stringify($state.snapshot(app.config));
+  let r = null;
   try {
-    const r = await fetch('api/config', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Client': clientId }, body });
-    if (!r.ok) throw new Error('save failed');
+    r = await fetch('api/config', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Client': clientId }, body }).catch(() => null);
+    if (!r?.ok) {
+      const why = await whyNot(r);
+      const refused = r?.status === 403;
+      if (why !== app.saveError) toast(refused ? `Couldn't save: ${why}` : `Couldn't save (${why}) — trying again`);
+      app.saveError = why;
+      if (!refused) {
+        retryIn = Math.min(retryIn ? retryIn * 2 : 2000, 60000);
+        saveTimer = setTimeout(save, retryIn);
+      }
+      return false;
+    }
     if (lastSaved && lastSaved !== body) undoStack.push(lastSaved);
     if (undoStack.length > 50) undoStack.shift();
     undo.count = undoStack.length;
     lastSaved = body;
+    retryIn = 0;
+    app.saveError = '';
     app.dirty = false;
+    return true;
   } finally {
     app.saving = false;
   }
 }
 
 export async function undoLast() {
-  if (app.dirty) await save();
+  if (app.dirty && !(await save())) return;
   const prev = undoStack.pop();
   undo.count = undoStack.length;
   if (!prev) return;
+  const cur = app.config;
   app.selected = null;
   app.config = JSON.parse(prev);
+  const r = await fetch('api/config', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Client': clientId }, body: prev }).catch(() => null);
+  if (!r?.ok) {
+    // Not undone on the server, so not here either: put things back as they were.
+    undoStack.push(prev);
+    undo.count = undoStack.length;
+    app.config = cur;
+    toast(`Couldn't undo: ${await whyNot(r)}`);
+    return;
+  }
   lastSaved = prev;
-  await fetch('api/config', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Client': clientId }, body: prev });
 }
 
 // The layout this screen uses, chosen in the Layout tab and kept in this browser only

@@ -9,7 +9,7 @@
   import DefaultPage from './components/DefaultPage.svelte';
   import ViewIcon, { viewBadge } from './components/ViewIcon.svelte';
   import { app, load, save, layout, fillsBottom, setPanelSide, DEVICES, MODE_SHORT, detectDevice, setView, removeSelected, duplicateSelected, selectedPlacement, changed, undo, undoLast, selectionSet, ensureEditable, zoneList, groupSelected } from './lib/config.svelte.js';
-  import { conn, toasts, watchEntities, states, subscribe, me } from './lib/ha.svelte.js';
+  import { conn, toasts, toast, watchEntities, states, subscribe, me } from './lib/ha.svelte.js';
   import { loadMoney } from './lib/money.svelte.js';
   import { HUB_CHARGING, MYENERGI_OWN } from './lib/octopus.js';
   import { GRID } from './lib/config.svelte.js';
@@ -122,11 +122,22 @@
   ].join(';') : '');
   $effect(() => { document.documentElement.style.cssText = rootStyle + `; --sa-top: ${safe.top}px; --sa-right: ${safe.right}px; --sa-bottom: ${safe.bottom}px; --sa-left: ${safe.left}px; --sa-pad-bottom: ${fillsBottom() ? 0 : safe.bottom}px;`; });
 
-  function toggleEdit() {
+  // Done saves first, and stays in edit mode if that didn't work (save() says why). Done
+  // again straight after leaves anyway; the changes stay unsaved and saving keeps trying.
+  let leaveUnsaved = false;
+  const st = $derived(app.saving ? 'Saving…' : app.saveError ? 'Not saved' : app.dirty ? 'Unsaved' : 'Saved');
+  async function toggleEdit() {
+    if (app.editing && app.dirty && !leaveUnsaved && !(await save())) {
+      leaveUnsaved = true;
+      toast('Not saved yet. Press Done again to leave edit mode anyway.');
+      setTimeout(() => (leaveUnsaved = false), 10000);
+      return;
+    }
+    leaveUnsaved = false;
     app.editing = !app.editing;
     app.selected = null;
     if (app.editing) app.panel ??= 'add';
-    else { if (app.dirty) save(); app.device = detectDevice(); }
+    else app.device = detectDevice();
   }
 
   function key(e) {
@@ -207,7 +218,7 @@
           <button class:on={!!app.panel && side === s} title={app.panel && side === s ? 'Hide the panel' : `Panel on the ${s}`} aria-label={app.panel && side === s ? 'Hide the panel' : `Panel on the ${s}`} onclick={() => dock(s)}><Icon icon={ic} size="1.2em" /></button>
         {/each}
       </span>
-      <span class="st">{app.saving ? 'Saving…' : app.dirty ? 'Unsaved' : 'Saved'}</span>
+      <span class="st" class:pending={app.saving || app.dirty} class:bad={!!app.saveError} role="status" aria-label={st} title={app.saveError ? `Not saved: ${app.saveError}` : st}>{st}</span>
     </div>
   {/if}
   {#if needViews}
@@ -258,6 +269,7 @@
   .bar button:disabled { opacity: .35; }
   .bar .done { background: var(--accent); color: #000; font-weight: 600; }
   .st { color: var(--muted); padding: 0 6px; min-width: 56px; }
+  .st.bad { color: #ff8a8a; }
   .edit-fab { position: fixed; top: calc(10px + var(--sa-top)); right: calc(10px + var(--sa-right)); z-index: 700; width: 36px; height: 36px; border-radius: 50%; border: 0; background: rgba(255,255,255,.06); color: var(--muted); opacity: .25; display: grid; place-items: center; transition: opacity .2s; }
   .edit-fab:hover { opacity: 1; }
   .mine:not(.shown) .edit-fab { display: none; }
@@ -282,7 +294,11 @@
   @media (max-width: 480px) {
     .bar { gap: 4px; padding: 0 6px; }
     .bar select { max-width: 6.5em; padding: 0 6px; }
-    .bar .lbl, .st { display: none; } /* folded phones: Done becomes just the tick; no Saved label */
+    .bar .lbl { display: none; } /* folded phones: Done becomes just the tick… */
+    /* …and the Saved label a dot: green saved, amber saving / unsaved, red not saved. */
+    .st { font-size: 0; min-width: 0; width: 10px; height: 10px; padding: 0; border-radius: 50%; background: #5fd08a; }
+    .st.pending { background: var(--on); }
+    .st.bad { background: #ff6b6b; }
   }
   :global(html.swipe-views), :global(html.swipe-views body) { overscroll-behavior-x: none; }
 </style>
