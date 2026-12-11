@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Docker image: each device has its own sign-in.** A lost tablet can be signed out without the others (**Layout → Sign out all other devices**), and a device stays signed in for 30 days after it was last used. Devices signed in before this update need to sign in once more.
+- **The add-on no longer publishes a direct port.** Port 8099 had no Home Assistant login in front of it, so the add-on is now reached only through Home Assistant (the sidebar, or its ingress URL on a wall tablet). If you had set a host port for it, open Panalume through Home Assistant instead.
 
 ## 0.40.0
 

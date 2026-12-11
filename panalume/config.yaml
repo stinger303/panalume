@@ -15,7 +15,3 @@ panel_title: Panalume
 panel_admin: false
 homeassistant_api: true
 hassio_api: true
-ports:
-  8099/tcp: null
-ports_description:
-  8099/tcp: Direct access (optional, e.g. for a wall tablet; no HA login — leave unset unless your network is trusted)
