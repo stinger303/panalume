@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Docker image: each device has its own sign-in.** A lost tablet can be signed out without the others (**Layout → Sign out all other devices**), and a device stays signed in for 30 days after it was last used. Devices signed in before this update need to sign in once more.
+
 ## 0.44.1
 
 - **NAS card** (thanks, [@JizzMann](https://github.com/JizzMann)). It now keeps its readings up to date by itself. In 0.44.0 it only showed them after opening the editor.

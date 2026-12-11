@@ -180,7 +180,7 @@ volumes:
   panalume:
 ```
 
-Then open `http://<that machine>:8099` and sign in. Each browser stays signed in (a wall tablet only needs it once); changing the password signs everyone out. Your dashboard is saved in the `/data` volume. Update with `docker pull ghcr.io/leacho73/panalume` and recreate the container; images are published for each release (64-bit PCs, and 64-bit and 32-bit Raspberry Pi).
+Then open `http://<that machine>:8099` and sign in. Each browser stays signed in for 30 days after it was last used (a wall tablet in daily use only needs it once); **Layout → Sign out all other devices** in the editor signs out every other device, and changing the password signs everyone out. Your dashboard is saved in the `/data` volume. Update with `docker pull ghcr.io/leacho73/panalume` and recreate the container; images are published for each release (64-bit PCs, and 64-bit and 32-bit Raspberry Pi).
 
 - **Use a token from a non-admin user.** Make a Home Assistant user just for Panalume (not an administrator) and create the token from that user's profile. Panalume can then only do what that user can.
 - **Keep it on your own network.** Don't forward the port to the internet; use your usual VPN or remote access instead.

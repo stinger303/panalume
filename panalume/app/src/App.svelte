@@ -88,7 +88,7 @@
   try { window.fully?.bind?.('screenOn', "window.dispatchEvent(new Event('panalume-wake'))"); } catch {}
   const noEditParam = param('noedit') != null && param('noedit') !== '0';
   // Only Home Assistant admins can edit (the server checks too).
-  fetch('api/me').then((r) => r.json()).then((m) => { app.canEdit = m.admin !== false; if (!app.canEdit) app.editing = false; me.id = m.id || ''; me.name = m.name || ''; }).catch(() => {}).finally(() => (me.known = true));
+  fetch('api/me').then((r) => r.json()).then((m) => { app.canEdit = m.admin !== false; app.login = m.login === true; if (!app.canEdit) app.editing = false; me.id = m.id || ''; me.name = m.name || ''; }).catch(() => {}).finally(() => (me.known = true));
   // The hidden corner (#158) brings back the header bar and the pencil for 3 minutes,
   // and for as long as you're editing.
   let unlockedAt = $state(0), nowTick = $state(Date.now());
