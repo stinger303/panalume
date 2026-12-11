@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Docker image: each device has its own sign-in.** A lost tablet can be signed out without the others (**Layout → Sign out all other devices**), and a device stays signed in for 30 days after it was last used. Devices signed in before this update need to sign in once more.
+
 ## 0.40.0
 
 - **Run it in Docker** (thanks, mbijker, for asking). If your Home Assistant runs in Docker or as Core, Panalume now has its own image, `ghcr.io/leacho73/panalume`, for PCs and 64-bit / 32-bit Raspberry Pi. It talks to Home Assistant with a long-lived token and has its own sign-in, as there's no Home Assistant login in front of it: set `PANALUME_PASSWORD`. See **Without the App Store** in the README.

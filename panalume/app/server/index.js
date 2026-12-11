@@ -11,6 +11,7 @@ import * as mdi from '@mdi/js';
 import { fusionDashboard } from './fusion.js';
 import { fromIngress, originOk, userFrameRefused, userPathOk } from './guard.js';
 import { dashboardProblem } from './shape.js';
+import { createSessions, LIFETIME } from './sessions.js';
 
 const PORT = Number(process.env.PORT || 8099);
 const SUP = process.env.SUPERVISOR_TOKEN;
@@ -35,16 +36,28 @@ if (!SUP && process.env.PANALUME_REQUIRE_LOGIN && !PASSWORD && !NO_LOGIN) {
   process.exit(1);
 }
 const LOGIN = !!PASSWORD && !NO_LOGIN;
-// The sign-in cookie: a keyed hash of the password with a random secret kept in /data,
-// so it lasts across restarts and stops working when the password changes.
-const SESSION = LOGIN ? (() => {
-  const f = path.join(DATA, '.session-secret');
-  let secret;
-  try { secret = fs.readFileSync(f); } catch { secret = crypto.randomBytes(32); fs.writeFileSync(f, secret, { mode: 0o600 }); }
-  return crypto.createHmac('sha256', secret).update(PASSWORD).digest('hex');
-})() : '';
+// Signed in: one session per device (server/sessions.js), so a lost tablet can be signed
+// out without the others. The cookie used before (a keyed hash of the password, the same on
+// every device) isn't a session, so those devices sign in once more; its secret goes.
+const COOKIE_AGE = LIFETIME / 1000;
+const sessions = LOGIN ? (() => {
+  const s = createSessions({ file: path.join(DATA, 'sessions.json'), password: PASSWORD });
+  const old = path.join(DATA, '.session-secret');
+  if (fs.existsSync(old)) { fs.rmSync(old, { force: true }); console.log('Sign-in now keeps a session for each device: devices signed in before need to sign in once more.'); }
+  if (s.passwordChanged) console.log('The password has changed, so every device needs to sign in again.');
+  return s;
+})() : null;
 const same = (a, b) => { const x = crypto.createHash('sha256').update(String(a)).digest(), y = crypto.createHash('sha256').update(String(b)).digest(); return crypto.timingSafeEqual(x, y); };
-const signedIn = (req) => !LOGIN || (req.headers.cookie || '').split(/;\s*/).some((c) => c.startsWith('panalume=') && same(c.slice(9), SESSION));
+// This request's session: { id, renewed, token }, or null.
+const session = (req) => {
+  for (const c of (req.headers.cookie || '').split(/;\s*/)) {
+    if (!c.startsWith('panalume=')) continue;
+    const s = sessions.check(c.slice(9));
+    if (s) return { ...s, token: c.slice(9) };
+  }
+  return null;
+};
+const cookie = (req, value, age) => `panalume=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : ''}`;
 // Wrong passwords: a second's wait each; after 10 in a row a minute's lock-out for that
 // address. After 30 wrong ones in a minute in all, only addresses that haven't got one wrong
 // this minute may try (once each), so changing address doesn't help, but one device guessing
@@ -62,7 +75,13 @@ input{background:rgba(0,0,0,.25);color:inherit}button{background:#7aa2ff;color:#
 // Requests before signing in: the sign-in page, and the sign-in itself. Returns true when
 // the request can go on.
 async function gate(req, res, p) {
-  if (signedIn(req)) return true;
+  const s = session(req);
+  if (s) {
+    req.session = s.id;
+    // Used again: the cookie lasts another 30 days.
+    if (s.renewed) res.setHeader('Set-Cookie', cookie(req, s.token, COOKIE_AGE));
+    return true;
+  }
   if (p.endsWith('/api/login') && req.method === 'POST') {
     const ip = req.socket.remoteAddress || '';
     const now = Date.now();
@@ -77,8 +96,8 @@ async function gate(req, res, p) {
     try { pw = JSON.parse(body).password || ''; } catch {}
     if (pw && same(pw, PASSWORD)) {
       tries.delete(ip); failsAll.n--;
-      const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
-      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Set-Cookie': `panalume=${SESSION}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000${secure}` });
+      const token = sessions.create(req.headers['user-agent'] || '');
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Set-Cookie': cookie(req, token, COOKIE_AGE) });
       res.end('{"ok":true}');
       return false;
     }
@@ -88,8 +107,10 @@ async function gate(req, res, p) {
     send(res, 401, '{"error":"Wrong password"}');
     return false;
   }
-  if (p.includes('/api/') || p.startsWith('/ha/')) { send(res, 401, '{"error":"Sign in first"}'); return false; }
-  send(res, 200, LOGIN_PAGE, 'text/html; charset=utf-8');
+  // A cookie that isn't a session (signed out, run out, or from before sessions): drop it.
+  const stale = /(^|;\s*)panalume=[^;]/.test(req.headers.cookie || '') ? { 'Set-Cookie': cookie(req, '', 0) } : {};
+  if (p.includes('/api/') || p.startsWith('/ha/')) { send(res, 401, '{"error":"Sign in first"}', 'application/json', stale); return false; }
+  send(res, 200, LOGIN_PAGE, 'text/html; charset=utf-8', stale);
   return false;
 }
 
@@ -179,9 +200,16 @@ const server = http.createServer(async (req, res) => {
   const p = url.pathname;
   try {
     if (LOGIN && !(await gate(req, res, p))) return;
+    // Sign out this device only, or every other one (their open connections close too).
     if (LOGIN && p.endsWith('/api/logout') && req.method === 'POST') {
-      res.writeHead(200, { 'Content-Type': 'application/json', 'Set-Cookie': 'panalume=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0' });
-      return res.end('{"ok":true}');
+      sessions.revoke(req.session);
+      closeSessions((id) => id === req.session);
+      return send(res, 200, '{"ok":true}', 'application/json', { 'Set-Cookie': cookie(req, '', 0) });
+    }
+    if (LOGIN && p.endsWith('/api/logout-others') && req.method === 'POST') {
+      const n = sessions.revokeOthers(req.session);
+      closeSessions((id) => id !== req.session);
+      return send(res, 200, JSON.stringify({ ok: true, signedOut: n }));
     }
     if (p === '/api/config') {
       if (req.method === 'GET') {
@@ -218,7 +246,7 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, '{"ok":true}', 'application/json', { ETag: revision(body) });
       }
     }
-    if (p === '/api/me') return send(res, 200, JSON.stringify({ admin: (await isAdmin(req)) === true, id: req.headers['x-remote-user-id'] || null, name: req.headers['x-remote-user-display-name'] || null, slug: await appSlug() }));
+    if (p === '/api/me') return send(res, 200, JSON.stringify({ admin: (await isAdmin(req)) === true, id: req.headers['x-remote-user-id'] || null, name: req.headers['x-remote-user-display-name'] || null, slug: await appSlug(), login: LOGIN }));
     if (p === '/api/icons') {
       const out = {};
       for (const n of (url.searchParams.get('n') || '').split(',').slice(0, 200)) if (n) out[n] = iconPath(n);
@@ -368,8 +396,16 @@ async function camStream(ws, entity) {
   ws.close();
 }
 
+// Close the open connections of signed-out sessions (those `out` says yes to).
+function closeSessions(out) {
+  for (const s of [wss, live, cams]) for (const c of s.clients) if (c.session && out(c.session)) c.close(4001, 'Signed out');
+}
+
 server.on('upgrade', (req, socket, head) => {
-  if (!signedIn(req)) { socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n'); return socket.destroy(); }
+  const s = LOGIN ? session(req) : null;
+  if (LOGIN && !s) { socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n'); return socket.destroy(); }
+  // Remember whose connection it is, so signing that device out closes it.
+  const upgrade = (server, cb) => server.handleUpgrade(req, socket, head, (ws) => { ws.session = s?.id; cb(ws); });
   // Only pages served from this address may open a connection, not another site open in
   // some browser on the network (standalone: the sign-in cookie would reach it; the add-on's
   // direct port has no sign-in at all). Home Assistant's ingress is trusted as it is: it has
@@ -381,16 +417,16 @@ server.on('upgrade', (req, socket, head) => {
   if (req.url.split('?')[0].endsWith('/api/camera')) {
     const entity = new URL(req.url, 'http://x').searchParams.get('entity') || '';
     if (!/^camera\.[a-z0-9_]+$/.test(entity)) return socket.destroy();
-    return cams.handleUpgrade(req, socket, head, (ws) => camStream(ws, entity));
+    return upgrade(cams, (ws) => camStream(ws, entity));
   }
   if (req.url.split('?')[0].endsWith('/api/live')) {
-    return live.handleUpgrade(req, socket, head, (ws) => ws.send(JSON.stringify({ type: 'hello', build: BUILD })));
+    return upgrade(live, (ws) => ws.send(JSON.stringify({ type: 'hello', build: BUILD })));
   }
   if (!req.url.split('?')[0].endsWith('/api/websocket')) return socket.destroy();
   // Home Assistant users who aren't admins only get the commands Panalume's cards use
   // (see guard.js): the connection to Home Assistant is the Supervisor's, an admin's.
   const adminP = isAdmin(req).then((a) => a === true, () => false);
-  wss.handleUpgrade(req, socket, head, (client) => {
+  upgrade(wss, (client) => {
     // Running on its own without a token: nothing to connect with, so say so.
     if (!SUP && !TOKEN) {
       client.send(JSON.stringify({ type: 'unreachable', message: 'Panalume has no Home Assistant token: set HA_TOKEN (see the README)' }));

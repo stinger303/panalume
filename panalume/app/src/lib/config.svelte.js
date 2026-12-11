@@ -89,6 +89,7 @@ export function detectDevice() {
 export const app = $state({
   // False for Home Assistant users who aren't admins: they can use the dashboard but not edit it.
   canEdit: true,
+  login: false, // signed in with Panalume's own password (the Docker image), so it can sign out
   config: null,
   loadError: '', // why the dashboard couldn't be loaded (nothing is shown, or saved, until it is)
   device: detectDevice(),

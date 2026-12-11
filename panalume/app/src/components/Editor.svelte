@@ -33,6 +33,20 @@
     }
   }
 
+  // Panalume's own sign-in (the Docker image): sign this device out, or every other one.
+  async function signOut(others) {
+    if (others && !confirm('Sign out every other device? Each will need the password again.')) return;
+    try {
+      const r = await fetch(others ? 'api/logout-others' : 'api/logout', { method: 'POST' });
+      if (!r.ok) throw new Error();
+      if (!others) return location.reload();
+      const { signedOut } = await r.json();
+      toast(signedOut ? `Signed out ${signedOut} other device${signedOut > 1 ? 's' : ''}` : 'No other devices were signed in');
+    } catch {
+      toast('Couldn\'t sign out. Try again in a moment.');
+    }
+  }
+
   async function importFusion() {
     if (!confirm('Replace this dashboard with one built from ha-fusion?')) return;
     importing = true;
@@ -435,6 +449,14 @@
         <button class="sm" onclick={() => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify($state.snapshot(app.config), null, 2)])); a.download = 'dashboard.json'; a.click(); }}>Export</button>
         <label class="sm file">Import<input type="file" accept=".json" onchange={importFile} /></label>
       </div>
+      {#if app.login}
+        <h4>Sign-in</h4>
+        <div class="row">
+          <button class="sm" onclick={() => signOut(false)}>Sign out</button>
+          <button class="sm" onclick={() => signOut(true)}>Sign out all other devices</button>
+        </div>
+        <p class="hint">Each device stays signed in for 30 days after it was last used. Changing the password signs every device out.</p>
+      {/if}
     {:else if app.panel === 'views'}
       {#each app.config.views as v, i (v.id)}
         <div class="view" class:cur={app.view === v.id}>
