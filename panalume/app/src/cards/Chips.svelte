@@ -234,7 +234,7 @@
     return r.height > 0 && (r.top < box.top - 1 || r.bottom > box.bottom + 1);
   });
 
-  async function fit() {
+  async function settle() {
     const mine = ++fitToken;          // a later run wins; an older one stops where it is
     single = false;                   // measure the base size first
     const n = list.length;
@@ -278,7 +278,7 @@
     void list.map((c) => { const e = entOf(c); return [labelOf(c, e), said(c, e), iconOf(c, e), c.control, c.show].join('|'); }).join('~');
     void props.align;
     void boxW; void boxH; void states.size; void slide;
-    const raf = requestAnimationFrame(() => fit());
+    const raf = requestAnimationFrame(() => settle());
     return () => cancelAnimationFrame(raf);
   });
 </script>

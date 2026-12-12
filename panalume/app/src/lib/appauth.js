@@ -39,7 +39,7 @@ const CONFIG = { hasSettingsScreen: false, canWriteTag: false, hasExoPlayer: fal
  *  the app's session. Call it as the frame starts loading; it keeps watching the frame
  *  (it's replaced on every navigation) until `stop` is called. */
 export function bridgeFrame(frame) {
-  const fit = () => {
+  const settle = () => {
     let w;
     try { w = frame.contentWindow; if (!w || w.__panalumeBridge || w.location.href === 'about:blank') return; } catch { return; }
     w.__panalumeBridge = true;
@@ -60,8 +60,8 @@ export function bridgeFrame(frame) {
   // The frame's page is replaced as it loads (and on each navigation), so keep fitting
   // the channel to whatever page is in it: often at first, then now and then.
   let n = 0;
-  const fast = setInterval(() => { fit(); if (++n > 400) clearInterval(fast); }, 5);
-  const slow = setInterval(fit, 500);
-  frame.addEventListener('load', fit);
-  return () => { clearInterval(fast); clearInterval(slow); frame.removeEventListener('load', fit); };
+  const fast = setInterval(() => { settle(); if (++n > 400) clearInterval(fast); }, 5);
+  const slow = setInterval(settle, 500);
+  frame.addEventListener('load', settle);
+  return () => { clearInterval(fast); clearInterval(slow); frame.removeEventListener('load', settle); };
 }
