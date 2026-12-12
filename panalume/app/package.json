@@ -6,7 +6,7 @@
     "dev": "vite",
     "build": "vite build",
     "server": "node server/index.js",
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js tests/*.test.js"
   },
   "dependencies": {
     "@mdi/js": "^7.4.47",
