@@ -1,6 +1,26 @@
 # Changelog
 
-## Unreleased
+## 0.44.2
+
+This fork's release: upstream 0.44.1 plus the December 2026 security and reliability audit fixes (details in `FIXES.md` and `FIXES2.md` at the top of the repository). Home Assistant now builds the add-on from this repository instead of downloading upstream's image.
+
+Audit fixes included:
+
+- **F01** Cross-site pages can't open the websocket, and the add-on is reached only through Home Assistant ingress (no direct port).
+- **F02** Home Assistant users who aren't admins only get the commands Panalume's cards use (including the Activity card, area names and `panalume_notify` banners from 0.42–0.43), and only pictures, calendars and media through `/ha/`.
+- **F03** The admin check fails closed when Home Assistant can't list its users.
+- **F04** A dashboard that fails to load shows an error and Retry, never the starter dashboard, and can't be saved over; the server keeps backups of replaced dashboards.
+- **F05** Failed saves are reported, retried, and keep edit mode open.
+- **F06** HTML from Template lines is sanitized before it's shown.
+- **F07** Template subscriptions nothing shows any more are released.
+- **F08** Saves made from an out-of-date dashboard are caught (ETag / If-Match).
+- **F09** The Predbat plan's text is read in an inert document.
+- **F10** Saving a dashboard is capped at 10 MB and only a real dashboard is stored.
+- **F11** The sign-in page tells connection and server errors from a wrong password.
+- **F12** Importing a file that isn't a dashboard says so and changes nothing.
+- **F13** The ha-fusion import times out, rejects a refused token, and is for admins only.
+- **F14** Cards with a tap (or double-tap) action, and pop-ups, work with a keyboard and screen reader.
+- **F15** One device guessing passwords can't block every new sign-in, and each device has its own sign-in session.
 
 - **Docker image: each device has its own sign-in.** A lost tablet can be signed out without the others (**Layout → Sign out all other devices**), and a device stays signed in for 30 days after it was last used. Devices signed in before this update need to sign in once more.
 - **The add-on no longer publishes a direct port.** Port 8099 had no Home Assistant login in front of it, so the add-on is now reached only through Home Assistant (the sidebar, or its ingress URL on a wall tablet). If you had set a host port for it, open Panalume through Home Assistant instead.

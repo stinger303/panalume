@@ -1,6 +1,10 @@
-# The app is plain JavaScript, so it's built once on the build machine and the
-# result copied into each architecture's image (no slow emulated npm on arm).
-FROM --platform=$BUILDPLATFORM node:22-alpine AS build
+# The app (panalume/app in this repository) is built here, from source, and the
+# result copied into the image. Home Assistant builds this add-on itself (config.yaml
+# has no image: line), on the machine it runs on, so the build stage has no
+# --platform=$BUILDPLATFORM: that argument only exists with BuildKit, and a local
+# build's platform is the target's anyway. node:22-alpine is multi-arch, so no
+# build.yaml is needed to pick a base image per architecture.
+FROM node:22-alpine AS build
 WORKDIR /app
 COPY app/package*.json ./
 RUN npm ci

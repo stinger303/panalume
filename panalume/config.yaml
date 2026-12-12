@@ -1,9 +1,8 @@
 name: Panalume
-version: "0.44.1"
+version: "0.44.2"
 slug: panalume
 description: Glassy, fast, drag-and-drop Home Assistant dashboard — free layout, templated cards, Octopus energy cards
 url: https://github.com/leacho73/panalume
-image: "ghcr.io/leacho73/{arch}-panalume"
 arch:
   - aarch64
   - amd64
